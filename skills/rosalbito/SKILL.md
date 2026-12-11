@@ -105,7 +105,15 @@ criteria are not allowed. A `human` criterion blocks only if it is an unresolved
 **Decision gate**: only for the triggers in `references/routing.md`, only after
 investigation, **before implementation**. Blocked → `templates/blocked.md` into
 `runs/<id>/reports/`, `finish-run.sh blocked`. An inferable decision is made now and
-recorded in `context/adr/<n>-<slug>.md` (`templates/decision.md`).
+recorded in `context/adr/<n>-<slug>.md` (`templates/decision.md`), in the same shape as below,
+without interrupting Pedro.
+
+Any decision that reaches Pedro goes in this order, in the terminal, before anything is built:
+the exact problem; the components and their roles; the invariants, split into what can't change
+and what we don't know if we can change; proposed fixes with tradeoffs. A recommendation always
+comes last, and Pedro reasons before work starts. Anything that may affect product counts as
+"don't know if we can change" until someone confirms it: it goes to Pedro and is never decided
+silently.
 
 **Plan**: 3–10 ordered steps in `state.md` `## Plan`, naming files and the checks that prove
 each step. `detect-checks.sh` lists the repo's checks.
