@@ -4,9 +4,18 @@
 - date: __DATE__
 - status: decided autonomously | needs Pedro
 
-## Context
+## The exact problem
 
 What question came up and why it matters.
+
+## Components
+
+Each component involved and the role it plays.
+
+## Invariants
+
+- Can't change:
+- Don't know if we can change (who can answer):
 
 ## Options
 

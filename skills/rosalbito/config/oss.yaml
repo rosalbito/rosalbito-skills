@@ -1,0 +1,36 @@
+# Open-source repos Pedro contributes to (see references/oss.md).
+# A repo is in OSS mode when one of its GitHub remotes matches `repos:` (owner/name or owner/*),
+# or the working directory is under one of `paths:`. The value is the vault folder that holds
+# the knowledge for that ecosystem. Override per repo in .agent/context/oss.yaml.
+
+vault: ~/Projects/obsidian-vault
+inbox: oss/inbox
+git_identity: PedroRosalba <pedro.dandrea.rpd@gmail.com>
+
+repos:
+  vercel/turborepo: turborepo
+  cloudflare/*: cloudflare
+  tokio-rs/*: cloudflare
+  wasm-bindgen/*: cloudflare
+  rustwasm/*: cloudflare
+  emscripten-core/*: cloudflare
+  TanStack/*: tanstack
+  oven-sh/*: bun
+
+# Project groups for the inbox (inbox.sh list, oss/Inbox.base). First match wins; a repo that
+# matches nothing goes to "other". Not the same split as repos: above, which picks vault folders.
+areas:
+  emscripten-core/*: emscripten
+  vercel/turborepo: turborepo
+  oven-sh/*: bun
+  cloudflare/*: cf-workers
+  tokio-rs/*: cf-workers
+  guybedford/tokio: cf-workers
+  rosalbito/tokio: cf-workers
+  rust-postgres/*: cf-workers
+  transact-rs/*: cf-workers
+  local/tokio-workers-*: cf-workers
+
+paths:
+  ~/Projects/tokio-workers-research: cloudflare
+  ~/Projects/tokio-workers-alternatives: cloudflare
