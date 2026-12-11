@@ -358,7 +358,7 @@ check "ignores non-Bash tool input"             '[ "$(printf "{\"tool_name\":\"R
 echo "inbox"
 export ROSALBITO_INBOX="$TMP/inbox"   # never touch the real vault
 I="$S/inbox.sh"
-prio() { sed -n "s/^priority: //p" "$ROSALBITO_INBOX/$1.md"; }
+prio() { sed -n "s/^priority: //p" "$ROSALBITO_INBOX/other/$1.md"; }
 pw() { printf "## In plain words\n- **New concepts:** none\n- %s\n" "$1"; }   # every new item needs this section
 check "add refuses plain words without new concepts" '! printf "## In plain words\n- x\n" | bash "$I" add --kind read --title x >/dev/null 2>&1'
 check "add refuses an item with nothing to do" '! printf "## In plain words\n- **New concepts:** none\n- **What you'"'"'re deciding:** Nothing. Takeaway: x\n" | bash "$I" add --kind read --title passive1 >/dev/null 2>&1'
@@ -374,7 +374,7 @@ r4=$(pw "hot" | bash "$I" add --kind read --title "Red CI" --priority P0)
 check "default priorities by kind"              '[ "$(prio "$r1")$(prio "$r2")$(prio "$r3")" = "P3P1P1" ]'
 check "list orders P0, comment, ship, read"     '[ "$(bash "$I" list --tsv | cut -f2 | tr "\n" " ")" = "$r4 $r3 $r2 $r1 " ]'
 r2b=$(pw "new body" | bash "$I" add --kind ship-pr --title "Undraft #1 (v2)" --link https://x/pull/1 --priority P0)
-check "same open link updates, no duplicate"    '[ "$r2b" = "$r2" ] && [ "$(ls "$ROSALBITO_INBOX" | wc -l | tr -d " ")" -eq 4 ] && grep >/dev/null "new body" "$ROSALBITO_INBOX/$r2.md"'
+check "same open link updates, no duplicate"    '[ "$r2b" = "$r2" ] && [ "$(ls "$ROSALBITO_INBOX/other" | wc -l | tr -d " ")" -eq 4 ] && grep >/dev/null "new body" "$ROSALBITO_INBOX/other/$r2.md"'
 check "raised priority reorders by kind"        '[ "$(bash "$I" list --tsv | cut -f2 | tr "\n" " ")" = "$r2 $r4 $r3 $r1 " ]'
 bash "$I" close "$r3" dropped
 check "closed items move to archive"            '! bash "$I" list --tsv | cut -f2 | grep >/dev/null "^$r3$" && bash "$I" list --archive --tsv | cut -f2 | grep >/dev/null "^$r3$" && [ -f "$TMP/archive/$r3.md" ]'
@@ -386,7 +386,7 @@ check "titles keep '#' and unescaped quotes"    'bash "$I" list --tsv | grep >/d
 bash "$I" close "$r6" read
 check "set on unknown id fails"                 '! bash "$I" set nope status done >/dev/null 2>&1'
 r5=$(bash "$I" add --kind decide --title "Quote \"this\" & that/one" < <(pw x))
-check "titles with quotes and specials survive" 'bash "$I" list | grep >/dev/null "this" && [ "$(grep -c "^---$" "$ROSALBITO_INBOX/$r5.md")" -eq 2 ]'
+check "titles with quotes and specials survive" 'bash "$I" list | grep >/dev/null "this" && [ "$(grep -c "^---$" "$ROSALBITO_INBOX/other/$r5.md")" -eq 2 ]'
 
 echo "inbox: posted / outbox / refresh (fake gh)"
 GHFIX="$TMP/ghfix"; mkdir -p "$GHFIX" "$TMP/fakebin"; export GHFIX
@@ -411,26 +411,26 @@ fx repos/up/y/issues/9/comments '[{"created_at":"2999-01-01T00:00:00Z","user":{"
   {"created_at":"2999-01-01T00:00:01Z","user":{"login":"dark"},"html_url":"v2","body":"@pedro could you rebase?"}]'
 p1=$(bash "$I" add --kind ship-pr --title "Fix thing" < <(pw x))
 G posted "$p1" https://github.com/me/x/pull/7 "https://github.com/up/y/pull/9#issuecomment-1"
-check "posted moves to outbox"                  '[ -f "$TMP/outbox/$p1.md" ] && [ ! -f "$ROSALBITO_INBOX/$p1.md" ] && bash "$I" list --outbox --tsv | cut -f2 | grep >/dev/null "^$p1$"'
+check "posted moves to outbox"                  '[ -f "$TMP/outbox/$p1.md" ] && [ ! -f "$ROSALBITO_INBOX/other/$p1.md" ] && bash "$I" list --outbox --tsv | cut -f2 | grep >/dev/null "^$p1$"'
 check "watch = thread urls, fragment stripped"  'grep >/dev/null "^watch: https://github.com/me/x/pull/7 https://github.com/up/y/pull/9$" "$TMP/outbox/$p1.md"'
 G refresh >/dev/null
-check "reply on our PR -> review-comment item"  'grep -l "^link: https://github.com/me/x/pull/7$" "$ROSALBITO_INBOX"/*.md | xargs grep >/dev/null "^kind: review-comment$"'
-check "refresh items carry plain words"      'grep -l "^link: https://github.com/me/x/pull/7$" "$ROSALBITO_INBOX"/*.md | xargs grep >/dev/null "^## In plain words"'
-check "reply lists guy, not us, bots or old"    'f=$(grep -l "^link: https://github.com/me/x/pull/7$" "$ROSALBITO_INBOX"/*.md); grep >/dev/null "@guy: u1" "$f" && ! grep >/dev/null "u0\|u2\|u3" "$f"'
-check "mention on their thread -> inbox item"   'grep -l "^link: https://github.com/up/y/pull/9$" "$ROSALBITO_INBOX"/*.md | xargs grep >/dev/null "@dark: v2"'
+check "reply on our PR -> review-comment item"  'grep -l "^link: https://github.com/me/x/pull/7$" "$ROSALBITO_INBOX"/*/*.md | xargs grep >/dev/null "^kind: review-comment$"'
+check "refresh items carry plain words"      'grep -l "^link: https://github.com/me/x/pull/7$" "$ROSALBITO_INBOX"/*/*.md | xargs grep >/dev/null "^## In plain words"'
+check "reply lists guy, not us, bots or old"    'f=$(grep -l "^link: https://github.com/me/x/pull/7$" "$ROSALBITO_INBOX"/*/*.md); grep >/dev/null "@guy: u1" "$f" && ! grep >/dev/null "u0\|u2\|u3" "$f"'
+check "mention on their thread -> inbox item"   'grep -l "^link: https://github.com/up/y/pull/9$" "$ROSALBITO_INBOX"/*/*.md | xargs grep >/dev/null "@dark: v2"'
 check "other chatter is activity, not an item"  'grep >/dev/null "^activity: 1 new comment" "$TMP/outbox/$p1.md" && ! grep -rl "v1" "$ROSALBITO_INBOX" >/dev/null'
 check "open PR stays in outbox"                 '[ -f "$TMP/outbox/$p1.md" ]'
-n_before=$(ls "$ROSALBITO_INBOX" | wc -l)
+n_before=$(ls "$ROSALBITO_INBOX/other" | wc -l)
 G refresh >/dev/null
-check "second refresh does not duplicate"       '[ "$(ls "$ROSALBITO_INBOX" | wc -l)" -eq "$n_before" ]'
+check "second refresh does not duplicate"       '[ "$(ls "$ROSALBITO_INBOX/other" | wc -l)" -eq "$n_before" ]'
 fx repos/me/x/issues/7 '{"state":"closed","pull_request":{"merged_at":"2026-10-26T00:00:00Z"},"user":{"login":"pedro"}}'
 G refresh >/dev/null
 check "merged PR archives the outbox item"      '[ -f "$TMP/archive/$p1.md" ] && grep >/dev/null "^outcome: merged$" "$TMP/archive/$p1.md"'
-old=$(bash "$I" add --kind read --title "Old note" < <(pw x)); sed -i.bak "s/^created: .*/created: 2000-01-01T00:00:00Z/" "$ROSALBITO_INBOX/$old.md" && rm "$ROSALBITO_INBOX/$old.md.bak"
+old=$(bash "$I" add --kind read --title "Old note" < <(pw x)); sed -i.bak "s/^created: .*/created: 2000-01-01T00:00:00Z/" "$ROSALBITO_INBOX/other/$old.md" && rm "$ROSALBITO_INBOX/other/$old.md.bak"
 fx repos/up/z/issues/3 '{"state":"closed","pull_request":null,"user":{"login":"x"}}'
 gone=$(bash "$I" add --kind review-comment --title "Answer z" --link https://github.com/up/z/issues/3 < <(pw x))
 G refresh --dry-run >/dev/null
-check "dry run changes nothing"                 '[ -f "$ROSALBITO_INBOX/$old.md" ] && [ -f "$ROSALBITO_INBOX/$gone.md" ]'
+check "dry run changes nothing"                 '[ -f "$ROSALBITO_INBOX/other/$old.md" ] && [ -f "$ROSALBITO_INBOX/other/$gone.md" ]'
 G refresh >/dev/null
 check "old reads expire to archive"             'grep >/dev/null "^outcome: expired$" "$TMP/archive/$old.md"'
 check "closed upstream thread closes inbox item" 'grep >/dev/null "^outcome: upstream-closed$" "$TMP/archive/$gone.md"'
@@ -443,9 +443,9 @@ check "watch dedupes by thread"                 '[ "$(G watch --title "renamed" 
 check "list --watch shows it, inbox does not"   'bash "$I" list --watch --tsv | cut -f2 | grep >/dev/null "^$w1$" && ! bash "$I" list --tsv | cut -f2 | grep >/dev/null "^$w1$"'
 r7=$(bash "$I" add --kind read --title "Gap already has a PR" < <(pw x))
 G watch "$r7" https://github.com/up/w/issues/6 >/dev/null
-check "watch <id> moves an inbox item"          '[ -f "$TMP/watch/$r7.md" ] && [ ! -f "$ROSALBITO_INBOX/$r7.md" ] && grep >/dev/null "^status: watching$" "$TMP/watch/$r7.md"'
+check "watch <id> moves an inbox item"          '[ -f "$TMP/watch/$r7.md" ] && [ ! -f "$ROSALBITO_INBOX/other/$r7.md" ] && grep >/dev/null "^status: watching$" "$TMP/watch/$r7.md"'
 G refresh >/dev/null
-check "mention on a watched thread -> inbox"    'grep -l "^link: https://github.com/up/w/pull/5$" "$ROSALBITO_INBOX"/*.md | xargs grep >/dev/null "@dark: w2"'
+check "mention on a watched thread -> inbox"    'grep -l "^link: https://github.com/up/w/pull/5$" "$ROSALBITO_INBOX"/*/*.md | xargs grep >/dev/null "@dark: w2"'
 check "watch chatter is activity"               'grep >/dev/null "^activity: 1 new comment" "$TMP/watch/$w1.md" && ! grep -rl "w1$" "$ROSALBITO_INBOX" >/dev/null'
 fx repos/up/v/issues/8 '{"state":"open","pull_request":{"merged_at":null},"user":{"login":"guy"}}'
 w2=$(G watch --title "Guy's event loop" --then "send our waker fix PR" https://github.com/up/v/pull/8 </dev/null)
@@ -454,8 +454,49 @@ fx repos/up/w/issues/5 '{"state":"closed","pull_request":{"merged_at":"2026-10-2
 fx repos/up/v/issues/8 '{"state":"closed","pull_request":{"merged_at":"2026-10-28T00:00:00Z"},"user":{"login":"guy"}}'
 G refresh >/dev/null
 check "merged watched PR archives the item"     '[ -f "$TMP/archive/$w1.md" ] && grep >/dev/null "^outcome: merged$" "$TMP/archive/$w1.md"'
-check "no plan -> no inbox item on close"       '! grep -l "^link: https://github.com/up/w/pull/5$" "$ROSALBITO_INBOX"/*.md | xargs grep >/dev/null "^kind: decide$"'
-check "plan fires a decide item when it lands"  'f=$(grep -l "^link: https://github.com/up/v/pull/8$" "$ROSALBITO_INBOX"/*.md) && grep >/dev/null "^kind: decide$" "$f" && grep >/dev/null "send our waker fix PR" "$f" && [ -f "$TMP/archive/$w2.md" ]'
+check "no plan -> no inbox item on close"       '! grep -l "^link: https://github.com/up/w/pull/5$" "$ROSALBITO_INBOX"/*/*.md | xargs grep >/dev/null "^kind: decide$"'
+check "plan fires a decide item when it lands"  'f=$(grep -l "^link: https://github.com/up/v/pull/8$" "$ROSALBITO_INBOX"/*/*.md) && grep >/dev/null "^kind: decide$" "$f" && grep >/dev/null "send our waker fix PR" "$f" && [ -f "$TMP/archive/$w2.md" ]'
+echo "inbox project groups"
+export ROSALBITO_INBOX="$TMP/areas/inbox"
+AF="$TMP/areas"
+area() { cat "$AF/$2/$1.md" "$AF/$2"/*/"$1.md" 2>/dev/null | sed -n "s/^area: //p"; }
+a1=$(pw x | bash "$I" add --kind read --title "Em" --repo emscripten-core/emscripten --priority P2)
+a2=$(pw x | bash "$I" add --kind read --title "Wr" --repo cloudflare/workers-rs --priority P0)
+a3=$(pw x | bash "$I" add --kind read --title "Lo" --repo local/tokio-workers-research --priority P3)
+a4=$(pw x | bash "$I" add --kind read --title "Un" --repo nobody/nothing --priority P1)
+a5=$(pw x | bash "$I" add --kind read --title "Bl" --priority P3)
+a6=$(pw x | bash "$I" add --kind read --title "Ov" --repo nobody/nothing --area turborepo --priority P3)
+check "area comes from the repo"                '[ "$(area "$a1" inbox) $(area "$a2" inbox) $(area "$a3" inbox)" = "emscripten cf-workers cf-workers" ]'
+check "no match or no repo is other"            '[ "$(area "$a4" inbox) $(area "$a5" inbox)" = "other other" ]'
+check "--area overrides the repo"               '[ "$(area "$a6" inbox)" = turborepo ]'
+check "groups with counts, most urgent first"   '[ "$(bash "$I" list | grep -v "^P[0-3]\|id=\|^$" | tr "\n" ";")" = "cf-workers (2);other (2);emscripten (1);turborepo (1);" ]'
+check "priority holds inside a group"           'bash "$I" list | grep -A4 "^cf-workers" | grep "^P" | cut -c1-2 | tr "\n" " " | grep >/dev/null "^P0 P3 $"'
+check "list --area shows one project"           '[ "$(bash "$I" list --area emscripten --tsv | cut -f2)" = "$a1" ]'
+check "list --area on nothing is empty"         'bash "$I" list --area nope | grep >/dev/null "inbox/nope empty"'
+check "tsv ends with the area, order unchanged" '[ "$(bash "$I" list --tsv | head -1 | cut -f2,8 | tr "\t" " ")" = "$a2 cf-workers" ]'
+check "watch items get an area"                 'w3=$(G watch --title "em watch" --repo emscripten-core/emscripten https://github.com/up/w/pull/70 </dev/null) && [ "$(area "$w3" watch)" = emscripten ]'
+check "new items land in their project folder"  '[ -f "$AF/inbox/emscripten/$a1.md" ] && [ -f "$AF/inbox/cf-workers/$a3.md" ] && [ -f "$AF/inbox/other/$a5.md" ] && [ -f "$AF/inbox/turborepo/$a6.md" ]'
+check "show finds an item inside a folder"      'bash "$I" show "$a1" | grep >/dev/null "title: \"Em\""'
+check "an id is not reused across folders"      'a7=$(pw x | bash "$I" add --kind read --title "Em" --repo nobody/nothing) && [ "$a7" != "$a1" ] && [ -f "$AF/inbox/other/$a7.md" ]'
+check "same link matches across folders"        'a8=$(pw x | bash "$I" add --kind read --title "Li" --link https://x/pull/80 --repo cloudflare/workerd) && [ "$(pw y | bash "$I" add --kind read --title "Li2" --link https://x/pull/80)" = "$a8" ] && [ "$(grep -l "^link: https://x/pull/80$" "$AF"/inbox/*/*.md | wc -l | tr -d " ")" -eq 1 ]'
+check "--area refuses a path"                   '! pw x | bash "$I" add --kind read --title "Tr" --area ../evil >/dev/null 2>&1 && [ ! -e "$AF/evil" ]'
+check "set area refuses a path"                 '! bash "$I" set "$a1" area ../evil 2>/dev/null && [ -f "$AF/inbox/emscripten/$a1.md" ]'
+a9=$(pw x | bash "$I" add --kind read --title "Mv" --repo oven-sh/bun)
+check "set area moves it, keeps the old folder"  'bash "$I" set "$a9" area cf-workers && [ -f "$AF/inbox/cf-workers/$a9.md" ] && [ -d "$AF/inbox/bun" ]'
+b1=$(pw x | bash "$I" add --kind read --title "Ps" --repo oven-sh/bun)
+check "posting keeps the project folder"        'G posted "$b1" https://github.com/up/w/pull/71 && [ -f "$AF/outbox/$b1.md" ] && [ -d "$AF/inbox/bun" ]'
+check "only inbox gets project folders"         '[ -z "$(find "$AF/outbox" "$AF/watch" -mindepth 1 -type d)" ]'
+mv "$AF/inbox/other/$a4.md" "$AF/inbox/$a4.md"
+sed -i.bak "/^area:/d" "$AF/inbox/emscripten/$a1.md" "$AF/inbox/$a4.md"; rm -f "$AF"/inbox/*.bak "$AF"/inbox/*/*.bak
+sed -i.bak "s/^area: .*/area: turborepo/" "$AF/inbox/cf-workers/$a2.md"; rm -f "$AF"/inbox/*/*.bak
+before=$(sed -n "s/^updated: //p" "$AF/inbox/emscripten/$a1.md")
+check "old items without the field still group" 'bash "$I" list --area emscripten --tsv | cut -f2 | grep >/dev/null "^$a1$"'
+check "areas fills missing ones, files strays"  '[ "$(bash "$I" areas)" = "2 item(s) updated, 2 moved" ] && [ "$(area "$a1" inbox) $(area "$a2" inbox)" = "emscripten turborepo" ] && [ -f "$AF/inbox/other/$a4.md" ] && [ -f "$AF/inbox/turborepo/$a2.md" ]'
+check "areas leaves updated alone, stays valid" '[ "$(sed -n "s/^updated: //p" "$AF/inbox/emscripten/$a1.md")" = "$before" ] && [ "$(grep -c "^---$" "$AF/inbox/emscripten/$a1.md")" -eq 2 ]'
+check "areas is idempotent"                     '[ "$(bash "$I" areas)" = "0 item(s) updated, 0 moved" ]'
+check "the areas block does not disturb oss-detect" '(cd "$TMP" && bash "$S/oss-detect.sh" >/dev/null 2>&1; [ $? -le 1 ])'
+check "--help stops at the header"              '! bash "$I" --help | grep >/dev/null "set -euo" && bash "$I" --help | grep >/dev/null "ROSALBITO_INBOX overrides"'
+export ROSALBITO_INBOX="$TMP/inbox"
 echo "session records"
 SS="$S/session.sh"
 SD="$TMP/sessions"
@@ -476,7 +517,7 @@ check "resume prints the command"               'bash "$SS" resume "$s1" | grep 
 fx repos/up/t/issues/33 '{"state":"open","pull_request":null,"user":{"login":"pedro"}}'
 fx repos/up/t/issues/33/comments '[{"created_at":"2999-01-01T00:00:00Z","user":{"login":"dark"},"html_url":"t1","body":"can you test the fix?"}]'
 G refresh >/dev/null
-check "a reply item points at the old session"  'f=$(grep -l "^link: https://github.com/up/t/issues/33$" "$ROSALBITO_INBOX"/*.md) && grep >/dev/null "Earlier sessions on this thread" "$f" && grep >/dev/null "claude --resume sess-1" "$f"'
+check "a reply item points at the old session"  'f=$(grep -l "^link: https://github.com/up/t/issues/33$" "$ROSALBITO_INBOX"/*/*.md) && grep >/dev/null "Earlier sessions on this thread" "$f" && grep >/dev/null "claude --resume sess-1" "$f"'
 unset ROSALBITO_INBOX GHFIX
 
 echo "oss-detect"

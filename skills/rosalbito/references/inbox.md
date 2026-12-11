@@ -15,6 +15,13 @@ Four sibling folders of markdown files, one file per item (default under
 
 `inbox.sh` is the only writer; never hand-edit frontmatter from a session.
 
+Each item carries an `area:` (its project: `emscripten`, `cf-workers`, `turborepo`, `bun`, or
+`other`), set from its repo by `areas:` in `config/oss.yaml` when the item is created; `--area` or
+`inbox.sh set <id> area <name>` overrides it. A new project is one line in that map. `inbox/` has
+one subfolder per project, created with its first item and kept when it empties; `outbox/`,
+`watch/` and `archive/` stay flat. `inbox.sh list` groups by area, `list --area <name>` shows one
+project, and `oss/Inbox.base` is the same view in Obsidian (Bases, no plugin needed).
+
 ## Kinds: what Pedro has to do
 
 | kind | Pedro's action | body must contain |
@@ -111,7 +118,7 @@ Runs in **this** context (Pedro is interacting). Read-only until Pedro approves 
    addressed to Pedro that have no inbox item become `review-comment` items (draft the
    reply text first).
 3. **Present.** Fill in any **New concepts** line that says `not checked yet` first. One line of totals (`3 to ship · 2 comments · 1 decision · 4 reads · 5
-   in outbox`), what `refresh` archived or raised, then the inbox queue in order. Per item: priority, kind, title, link, its
+   in outbox`), what `refresh` archived or raised, then the inbox queue grouped by project (`inbox.sh list` order: most urgent group first, priority inside a group). Per item: priority, kind, title, link, its
    **In plain words** section, then the full text to approve for `review-comment`/`ship-pr`.
    Present at most 5 actionable items, then offer more.
 4. **Act on Pedro's answer, item by item.** "ok"/"ship" on an item → re-check the target

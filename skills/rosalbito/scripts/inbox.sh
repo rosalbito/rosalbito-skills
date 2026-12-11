@@ -2,23 +2,26 @@
 # inbox.sh — what is waiting on Pedro, and what is waiting on upstream (see references/inbox.md)
 #
 #   inbox.sh add --kind <k> --title "<t>" [--link <url>] [--repo <owner/name>]
-#                [--priority P0..P3] [--source <path>] [--session <name>]
+#                [--priority P0..P3] [--area <name>] [--source <path>] [--session <name>]
 #                                          body (what Pedro must do) from stdin
 #   inbox.sh watch [<id> | --title "<t>" [--repo r] [--source p]] [--then "<plan>"] <url>...
 #                                          follow someone else's PR/issue instead of competing:
 #                                          archived when it closes, an @mention -> inbox; with
 #                                          --then, its closing raises a decide item for the plan
-#   inbox.sh list [--outbox|--watch|--archive|--all] [--tsv]
-#                                          default: inbox (waiting on Pedro), by priority
+#   inbox.sh list [--outbox|--watch|--archive|--all] [--area <name>] [--tsv]
+#                                          default: inbox (waiting on Pedro), grouped by project
+#                                          (most urgent group first), by priority inside a group
 #   inbox.sh posted <id> <url>...          posted upstream: move to outbox, watch the threads
 #   inbox.sh close <id> <outcome>          finished: move to archive (outcome e.g. merged,
 #                                          closed, answered, dropped, expired)
 #   inbox.sh refresh [--dry-run]           check GitHub: archive what was merged/closed, turn
 #                                          replies on our posts into inbox items, expire reads
+#   inbox.sh areas                         fill in the project group (config/oss.yaml areas:) on
+#                                          items without one, file inbox items in inbox/<area>/
 #   inbox.sh set <id> <key> <value> | show <id> | path
 #
 # Folders (siblings): inbox/ waiting on Pedro · outbox/ posted, waiting on upstream ·
-# watch/ others' threads we follow · archive/ finished. kinds: review-comment | ship-pr | decide | read. An inbox item with the
+# watch/ others' threads we follow · archive/ finished. Only inbox/ has project subfolders. kinds: review-comment | ship-pr | decide | read. An inbox item with the
 # same --link is updated in place. ROSALBITO_INBOX overrides the inbox directory.
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
@@ -31,7 +34,7 @@ KINDS="review-comment ship-pr decide read"
 READ_TTL_DAYS="${ROSALBITO_READ_TTL_DAYS:-14}"
 
 cmd="${1:-list}"; shift || true
-[ "$cmd" = "--help" ] && { sed -n '2,23p' "$0"; exit 0; }
+[ "$cmd" = "--help" ] && { sed -n '2,25p' "$0"; exit 0; }
 [ "$cmd" = "path" ] && { echo "$INBOX_DIR"; exit 0; }
 
 # frontmatter value verbatim: unlike yaml_scalar, keeps '#' (titles say "#8484") and unescapes \"
@@ -39,9 +42,34 @@ field() {
   sed -n "s/^$2:[[:space:]]*//p" "$1" | head -1 | sed -e 's/^"\(.*\)"$/\1/' -e 's/\\"/"/g'
 }
 
+# "<glob> <area>" lines from config/oss.yaml areas:, in file order
+AREAS=$(awk '/^[^[:space:]#][^:]*:/ { on = ($0 ~ /^areas:/); next }
+  on && /^[[:space:]]+[^#[:space:]]/ { k = $1; sub(/:$/, "", k); print k, $2 }' "$(config_file oss.yaml)" 2>/dev/null || true)
+
+area_of() {  # area_of <repo>: first matching glob wins; no match or no repo is "other"
+  local pat area
+  while read -r pat area; do
+    [ -n "$pat" ] || continue
+    case "$1" in $pat) echo "$area"; return ;; esac
+  done <<<"$AREAS"
+  echo other
+}
+
+# the item's own area, else derived (items written before the field existed still group)
+item_area() { local a; a=$(field "$1" area); echo "${a:-$(area_of "$(field "$1" repo)")}"; }
+
+id_taken() {
+  local d
+  for d in "$INBOX_DIR" "$INBOX_DIR"/* "$OUTBOX_DIR" "$WATCH_DIR" "$ARCHIVE_DIR"; do [ -e "$d/$1.md" ] && return 0; done
+  return 1
+}
+
+# an area is a folder name under inbox/
+check_area() { case "$1" in ""|*[!a-z0-9-]*) die "area must be lowercase letters, digits and dashes: '$1'" ;; esac; }
+
 item_file() {
   local d
-  for d in "$INBOX_DIR" "$OUTBOX_DIR" "$WATCH_DIR" "$ARCHIVE_DIR"; do [ -f "$d/$1.md" ] && { echo "$d/$1.md"; return; }; done
+  for d in "$INBOX_DIR" "$INBOX_DIR"/* "$OUTBOX_DIR" "$WATCH_DIR" "$ARCHIVE_DIR"; do [ -f "$d/$1.md" ] && { echo "$d/$1.md"; return; }; done
   die "no item '$1' in $INBOX_DIR, $OUTBOX_DIR, $WATCH_DIR or $ARCHIVE_DIR"
 }
 
@@ -59,6 +87,9 @@ set_key() {
 }
 
 move_to() { mkdir -p "$2"; [ "$(dirname "$1")" = "$2" ] || mv "$1" "$2/"; }
+
+# open items live in inbox/<area>/; anything else stays where it is
+file_in_area() { case "$1" in "$INBOX_DIR"/*) move_to "$1" "$INBOX_DIR/$(item_area "$1")" ;; esac; }
 
 close_item() {  # close_item <file> <outcome>
   set_key "$1" status "$([ "$2" = dropped ] && echo dropped || echo done)"
@@ -96,13 +127,14 @@ session_context() {
 
 case "$cmd" in
   add)
-    kind="" title="" link="" repo="" prio="" src="" session="${CLAUDE_SESSION_NAME:-}"
+    kind="" title="" link="" repo="" area="" prio="" src="" session="${CLAUDE_SESSION_NAME:-}"
     while [ $# -gt 0 ]; do
       case "$1" in
         --kind) kind="$2"; shift 2 ;;
         --title) title="$2"; shift 2 ;;
         --link) link="$2"; shift 2 ;;
         --repo) repo="$2"; shift 2 ;;
+        --area) area="$2"; shift 2 ;;
         --priority) prio="$2"; shift 2 ;;
         --waiting) shift 2 ;;  # accepted for old callers; the folder says who is waiting now
         --source) src="$2"; shift 2 ;;
@@ -114,16 +146,18 @@ case "$cmd" in
     case " $KINDS " in *" $kind "*) ;; *) die "add: kind must be one of: $KINDS" ;; esac
     prio="${prio:-$(default_priority "$kind")}"
     case "$prio" in P0|P1|P2|P3) ;; *) die "add: priority must be P0..P3" ;; esac
+    [ -z "$area" ] || check_area "$area"
     body=""; [ -t 0 ] || body="$(cat)"
     mkdir -p "$INBOX_DIR"
 
     # same link already in the inbox -> refresh it instead of adding a duplicate
     if [ -n "$link" ]; then
-      for f in "$INBOX_DIR"/*.md; do
+      for f in "$INBOX_DIR"/*/*.md "$INBOX_DIR"/*.md; do
         [ -f "$f" ] || continue
         [ "$(field "$f" link)" = "$link" ] || continue
         set_key "$f" title "$title"; set_key "$f" priority "$prio"; set_key "$f" updated "$(now_iso)"
         [ -n "$body" ] && printf '\n## Update %s\n\n%s\n' "$(now_iso)" "$body" >> "$f"
+        if [ -n "$area" ]; then set_key "$f" area "$area"; file_in_area "$f"; fi
         basename "$f" .md; exit 0
       done
     fi
@@ -139,9 +173,11 @@ case "$cmd" in
 
     slug=$(printf '%s' "$title" | tr '[:upper:]' '[:lower:]' | sed -e 's/[^a-z0-9]\{1,\}/-/g' -e 's/^-//' -e 's/-$//' | cut -c1-50 | sed 's/-$//')
     id="$(date -u +%Y%m%d)-$slug"; n=2
-    while [ -e "$INBOX_DIR/$id.md" ] || [ -e "$OUTBOX_DIR/$id.md" ] || [ -e "$WATCH_DIR/$id.md" ] || [ -e "$ARCHIVE_DIR/$id.md" ]; do
+    while id_taken "$id"; do
       id="$(date -u +%Y%m%d)-$slug-$n"; n=$((n+1))
     done
+    area="${area:-$(area_of "$repo")}"
+    mkdir -p "$INBOX_DIR/$area"
     {
       echo "---"
       echo "kind: $kind"
@@ -149,6 +185,7 @@ case "$cmd" in
       echo "priority: $prio"
       echo "title: \"$(printf '%s' "$title" | sed 's/"/\\"/g')\""
       echo "repo: $repo"
+      echo "area: $area"
       echo "link: $link"
       echo "source: $src"
       echo "session: $session"
@@ -157,35 +194,44 @@ case "$cmd" in
       echo "---"
       echo
       [ -n "$body" ] && echo "$body"
-    } > "$INBOX_DIR/$id.md"
+    } > "$INBOX_DIR/$area/$id.md"
     echo "$id"
     ;;
 
   list)
-    dirs="$INBOX_DIR" tsv=0 label="inbox"
-    for a in "$@"; do
-      case "$a" in
+    dirs="$INBOX_DIR" tsv=0 label="inbox" only=""
+    while [ $# -gt 0 ]; do
+      case "$1" in
         --outbox) dirs="$OUTBOX_DIR" label="outbox" ;;
         --watch) dirs="$WATCH_DIR" label="watch" ;;
         --archive) dirs="$ARCHIVE_DIR" label="archive" ;;
         --all) dirs="$INBOX_DIR $OUTBOX_DIR $WATCH_DIR $ARCHIVE_DIR" label="all" ;;
+        --area) [ $# -ge 2 ] || die "list: --area needs a name"; only="$2"; label="$label/$2"; shift ;;
         --tsv) tsv=1 ;;
-        *) die "list: unknown flag $a" ;;
+        *) die "list: unknown flag $1" ;;
       esac
+      shift
     done
-    rows=$(for d in $dirs; do for f in "$d"/*.md; do
+    rows=$(for d in $dirs; do for f in "$d"/*/*.md "$d"/*.md; do
       [ -f "$f" ] || continue
+      ar=$(item_area "$f")
+      [ -z "$only" ] || [ "$ar" = "$only" ] || continue
       k=$(yaml_scalar "$f" kind)
-      printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
+      printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
         "$(yaml_scalar "$f" priority)" "$(kind_rank "$k")" "$(yaml_scalar "$f" created)" \
         "$(basename "$f" .md)" "$k" "$(yaml_scalar "$f" status)" "$(field "$f" activity)" "$(field "$f" title)" \
-        "$(field "$f" posted)$( [ -z "$(field "$f" posted)" ] && field "$f" link)"
+        "$(field "$f" posted)$( [ -z "$(field "$f" posted)" ] && field "$f" link)" "$ar"
     done; done | sort -t$'\t' -k1,1 -k2,2n -k3,3)
     [ -n "$rows" ] || { [ $tsv -eq 1 ] || echo "$label empty"; exit 0; }
     if [ $tsv -eq 1 ]; then
-      printf '%s\n' "$rows" | cut -f1,4-9
+      printf '%s\n' "$rows" | cut -f1,4-10
     else
-      printf '%s\n' "$rows" | awk -F'\t' '{printf "%s  %-15s %-7s %s\n      id=%s%s%s\n", $1, $5, ($6=="open"?"":$6), $8, $4, ($9!=""?"  "$9:""), ($7!=""?"\n      activity: "$7:"")}'
+      # rows are priority-sorted, so first-seen order puts the most urgent group on top
+      printf '%s\n' "$rows" | awk -F'\t' '
+        { if (!($10 in n)) order[++g] = $10
+          n[$10]++
+          row[$10] = row[$10] sprintf("%s  %-15s %-7s %s\n      id=%s%s%s\n", $1, $5, ($6=="open"?"":$6), $8, $4, ($9!=""?"  "$9:""), ($7!=""?"\n      activity: "$7:"")) }
+        END { for (i = 1; i <= g; i++) printf "%s%s (%d)\n%s", (i > 1 ? "\n" : ""), order[i], n[order[i]], row[order[i]] }'
     fi
     ;;
 
@@ -224,7 +270,7 @@ case "$cmd" in
       done
       slug=$(printf '%s' "$title" | tr '[:upper:]' '[:lower:]' | sed -e 's/[^a-z0-9]\{1,\}/-/g' -e 's/^-//' -e 's/-$//' | cut -c1-50 | sed 's/-$//')
       id="$(date -u +%Y%m%d)-$slug"; n=2
-      while [ -e "$INBOX_DIR/$id.md" ] || [ -e "$OUTBOX_DIR/$id.md" ] || [ -e "$WATCH_DIR/$id.md" ] || [ -e "$ARCHIVE_DIR/$id.md" ]; do
+      while id_taken "$id"; do
         id="$(date -u +%Y%m%d)-$slug-$n"; n=$((n+1))
       done
       f="$WATCH_DIR/$id.md"
@@ -235,6 +281,7 @@ case "$cmd" in
         echo "priority: P3"
         echo "title: \"$(printf '%s' "$title" | sed 's/"/\\"/g')\""
         echo "repo: $repo"
+        echo "area: $(area_of "$repo")"
         echo "link: ${watch%% *}"
         echo "source: $src"
         echo "session: $session"
@@ -264,7 +311,7 @@ case "$cmd" in
     say() { echo "$*"; }
 
     # inbox: expire old reads; drop items whose thread upstream is already closed
-    for f in "$INBOX_DIR"/*.md; do
+    for f in "$INBOX_DIR"/*/*.md "$INBOX_DIR"/*.md; do
       [ -f "$f" ] || continue
       id=$(basename "$f" .md); k=$(yaml_scalar "$f" kind)
       c_s=$(iso_to_epoch "$(yaml_scalar "$f" created)" || echo "$now_s")
@@ -329,9 +376,21 @@ case "$cmd" in
     done
     ;;
 
+  areas)
+    n=0 m=0
+    for d in "$INBOX_DIR" "$OUTBOX_DIR" "$WATCH_DIR" "$ARCHIVE_DIR"; do for f in "$d"/*/*.md "$d"/*.md; do
+      [ -f "$f" ] || continue
+      if [ -z "$(field "$f" area)" ]; then set_key "$f" area "$(area_of "$(field "$f" repo)")"; n=$((n+1)); fi
+      case "$f" in "$INBOX_DIR/$(item_area "$f")/"*) ;; "$INBOX_DIR"/*) file_in_area "$f"; m=$((m+1)) ;; esac
+    done; done
+    echo "$n item(s) updated, $m moved"
+    ;;
+
   set)
     [ $# -eq 3 ] || die "usage: inbox.sh set <id> <key> <value>"
+    [ "$2" != area ] || check_area "$3"
     f=$(item_file "$1"); set_key "$f" "$2" "$3"; set_key "$f" updated "$(now_iso)"
+    [ "$2" != area ] || file_in_area "$f"
     ;;
 
   show)

@@ -17,6 +17,20 @@ repos:
   TanStack/*: tanstack
   oven-sh/*: bun
 
+# Project groups for the inbox (inbox.sh list, oss/Inbox.base). First match wins; a repo that
+# matches nothing goes to "other". Not the same split as repos: above, which picks vault folders.
+areas:
+  emscripten-core/*: emscripten
+  vercel/turborepo: turborepo
+  oven-sh/*: bun
+  cloudflare/*: cf-workers
+  tokio-rs/*: cf-workers
+  guybedford/tokio: cf-workers
+  rosalbito/tokio: cf-workers
+  rust-postgres/*: cf-workers
+  transact-rs/*: cf-workers
+  local/tokio-workers-*: cf-workers
+
 paths:
   ~/Projects/tokio-workers-research: cloudflare
   ~/Projects/tokio-workers-alternatives: cloudflare
