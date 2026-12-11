@@ -672,6 +672,25 @@ check "show: resume command and the last exchange only" 'echo "$Sh" | grep -F >/
 check "show: refuses a non-id and an unknown id" '! bash "$PS" show ../x 2>/dev/null && ! bash "$PS" show ffff 2>/dev/null'
 check "who: other writers of a file, not self"  '[ "$(bash "$PS" who "$PW/notes.md" | cut -c1-8 | sort | tr "\n" " ")" = "aaaa1111 bbbb2222 " ]'
 check "root: longest configured root, or none" '[ "$(cd "$PW" && bash "$PS" root "$PW/deep/er")" = "$PW" ] && ! (cd "$PW" && bash "$PS" root "$TMP/other")'
+hk() { (cd "$PW" && printf '%s' "$1" | bash "$PH"); }
+H1=$(hk "{\"hook_event_name\":\"SessionStart\",\"session_id\":\"new-1\",\"cwd\":\"$PW\"}")
+check "hook: brief at session start under a root" 'echo "$H1" | jq -r .hookSpecificOutput.additionalContext | grep >/dev/null "aaaa1111" && echo "$H1" | jq -e ".hookSpecificOutput.hookEventName == \"SessionStart\"" >/dev/null'
+check "hook: silent outside the roots"          '[ -z "$(hk "{\"hook_event_name\":\"SessionStart\",\"session_id\":\"new-1\",\"cwd\":\"$TMP/other\"}")" ]'
+E="{\"hook_event_name\":\"PostToolUse\",\"session_id\":\"new-1\",\"tool_name\":\"Edit\",\"tool_input\":{\"file_path\":\"$PW/notes.md\"}}"
+H2=$(hk "$E")
+check "hook: after an edit, names the other writers" 'echo "$H2" | jq -r .hookSpecificOutput.additionalContext | grep >/dev/null "bbbb2222 Notetaker"'
+check "hook: once per file per session"         '[ -z "$(hk "$E")" ]'
+check "hook: silent for a file nobody else writes" '[ -z "$(hk "{\"hook_event_name\":\"PostToolUse\",\"session_id\":\"new-1\",\"tool_input\":{\"file_path\":\"$PW/fresh.md\"}}")" ]'
+check "hook: garbage in, nothing out, exit 0"   'out=$(echo "not json" | bash "$PH"); [ $? -eq 0 ] && [ -z "$out" ]'
+PHOME="$TMP/peershome"; mkdir -p "$PHOME/.claude"
+echo '{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"\"/x/rosalbito-guard.sh\""}]}]},"permissions":{"allow":["Bash(ls)"]}}' > "$PHOME/.claude/settings.json"
+pi() { HOME="$PHOME" bash "$PS" "$@" 2>&1; }
+pi install-hooks >/dev/null
+check "install-hooks: both events, guard and permissions kept" 'jq -e "(.hooks.SessionStart[0].hooks[0].command | contains(\"peers-hook.sh\")) and (.hooks.PostToolUse[0].matcher == \"Write|Edit|MultiEdit|NotebookEdit\") and (.hooks.PreToolUse[0].hooks[0].command == \"\\\"/x/rosalbito-guard.sh\\\"\") and (.permissions.allow[0] == \"Bash(ls)\")" "$PHOME/.claude/settings.json" >/dev/null'
+check "install-hooks: idempotent"               'pi install-hooks | grep >/dev/null "nothing to change" && [ "$(jq "[.hooks[][] | .hooks[] | select(.command | contains(\"peers-hook\"))] | length" "$PHOME/.claude/settings.json")" = 2 ]'
+pi uninstall-hooks >/dev/null
+check "uninstall-hooks: removes only ours"      'jq -e "(.hooks | keys) == [\"PreToolUse\"]" "$PHOME/.claude/settings.json" >/dev/null && ls "$PHOME/.claude/" | grep >/dev/null "settings.json.bak"'
+check "plugin registers the peers hook"         'jq -e "(.hooks.SessionStart[0].hooks[0].command | endswith(\"peers-hook.sh\")) and (.hooks.PostToolUse[0].hooks[0].command | endswith(\"peers-hook.sh\"))" "$HERE/hooks/hooks.json" >/dev/null && [ -x "$PH" ] && [ -x "$PS" ]'
 unset CLAUDE_CODE_SESSION_ID
 
 echo "packaging (for details run each script directly)"
