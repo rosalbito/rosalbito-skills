@@ -1,0 +1,12 @@
+# Peer sessions (scripts/peers.sh, hooks/peers-hook.sh, references/peers.md).
+# A session started under one of these roots gets the peer brief at start; the longest match
+# wins. Add a folder where several long-lived sessions work on one thing. Override per repo in
+# .agent/context/peers.yaml.
+roots:
+  - ~/Projects/oss-work/mercor
+  - ~/Projects/tokio-workers-research
+days: 14            # a session touched this recently is still a peer (an eval runs 10 days to 2 weeks)
+brief_max: 8        # sessions listed in the brief, newest first
+active_minutes: 60  # "active": wrote to its transcript this recently
+max_active: 4       # more active peers than this: the brief suggests resuming one over opening another
+notice_hours: 24    # after an edit: name the other sessions that wrote that file this recently

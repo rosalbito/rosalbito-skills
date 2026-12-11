@@ -634,6 +634,46 @@ check "--only rejects an unknown class"         '! bash "$P" --only everything >
 check "init-run starts the auto prune unless off" 'grep >/dev/null "ROSALBITO_PRUNE:-1}\" = 0 ] || (nohup bash \"\$SKILL_DIR/scripts/prune.sh\" --auto" "$S/init-run.sh"'
 unset ROSALBITO_CLAUDE_TMP
 
+echo "peer sessions (fake transcripts)"
+PS="$S/peers.sh"; PH="$SKILL_DIR/hooks/peers-hook.sh"
+PW="$TMP/work"; mkdir -p "$PW" "$TMP/other" "$TMP/.agent/context"
+printf 'roots:\n  - %s\ndays: 14\nbrief_max: 8\nactive_minutes: 60\nmax_active: 1\nnotice_hours: 24\n' "$PW" > "$TMP/.agent/context/peers.yaml"
+PJ="$CLAUDE_PROJECTS_DIR/-tmp-work"; mkdir -p "$PJ/bbbb2222-0000-0000-0000-000000000002/subagents"
+NOW=$(date -u +%Y-%m-%dT%H:%M:%S.000Z)
+pu() { jq -nc --arg c "$1" --arg w "$2" --arg t "$NOW" '{type:"user",timestamp:$t,cwd:$w,isSidechain:false,message:{role:"user",content:$c}}'; }
+pa() { jq -nc --arg c "$1" --arg w "$2" --arg t "$NOW" '{type:"assistant",timestamp:$t,cwd:$w,isSidechain:false,message:{role:"assistant",content:[{type:"text",text:$c}]}}'; }
+pw_() { jq -nc --arg p "$1" --arg w "$2" --arg n "${3:-Write}" --argjson s "${4:-false}" --arg t "$NOW" '{type:"assistant",timestamp:$t,cwd:$w,isSidechain:$s,message:{role:"assistant",content:[{type:"tool_use",name:$n,input:{file_path:$p}}]}}'; }
+A="$PJ/aaaa1111-0000-0000-0000-000000000001.jsonl"; B="$PJ/bbbb2222-0000-0000-0000-000000000002.jsonl"
+{ jq -nc '{type:"ai-title",aiTitle:"Reviewer of the eval"}'; pu "review the rubric" "$PW"; echo 'not json {'
+  pu "<command-name>/x</command-name>" "$PW"; pw_ "$PW/notes.md" "$PW"; pa "I reviewed it" "$PW"; pu "now the tests" "$PW"; pa "tests look fine" "$PW"; } > "$A"
+{ jq -nc '{type:"ai-title",aiTitle:"zzz"}'; jq -nc '{type:"custom-title",customTitle:"Notetaker"}'
+  pu "take notes" "$TMP/elsewhere"; pw_ "$PW/notes.md" "$TMP/elsewhere" Edit; } > "$B"
+pw_ "$PW/sub.md" "$TMP/elsewhere" Write true > "$PJ/bbbb2222-0000-0000-0000-000000000002/subagents/agent-1.jsonl"
+{ pu "other work" "$TMP/other"; pw_ "$TMP/other/x.md" "$TMP/other"; } > "$PJ/cccc3333-0000-0000-0000-000000000003.jsonl"
+{ pu "old work" "$PW"; } > "$PJ/dddd4444-0000-0000-0000-000000000004.jsonl"; touch -t 202001010000 "$PJ/dddd4444-0000-0000-0000-000000000004.jsonl"
+{ pu "me" "$PW"; pw_ "$PW/notes.md" "$PW"; } > "$PJ/eeee5555-0000-0000-0000-000000000005.jsonl"
+export CLAUDE_CODE_SESSION_ID=eeee5555-0000-0000-0000-000000000005
+L=$(cd "$PW" && bash "$PS" list)
+check "list: peers under the root, by cwd or by a file written" 'echo "$L" | grep >/dev/null "^aaaa1111" && echo "$L" | grep >/dev/null "^bbbb2222"'
+check "list: other roots, old sessions and self left out" '! echo "$L" | grep >/dev/null "^cccc3333\|^dddd4444\|^eeee5555"'
+check "list: custom title wins over the generated one" 'echo "$L" | grep >/dev/null "Notetaker" && ! echo "$L" | grep >/dev/null zzz'
+check "list: subagent writes count for their session" 'echo "$L" | grep >/dev/null "wrote 1x sub.md"'
+check "list: first/last prompt, commands and bad lines skipped" 'echo "$L" | grep >/dev/null "first: review the rubric" && echo "$L" | grep >/dev/null "last:  now the tests" && ! echo "$L" | grep >/dev/null "command-name"'
+check "list: shared file names every writer, self included" 'echo "$L" | grep -A3 "^  notes.md" | grep >/dev/null "this session" && echo "$L" | grep -A3 "^  notes.md" | grep >/dev/null "aaaa1111 Reviewer"'
+check "summaries are cached by size and mtime" '[ -f "$ROSALBITO_HOME/peers/cache/aaaa1111-0000-0000-0000-000000000001.json" ] && [ "$(cd "$PW" && bash "$PS" list)" = "$L" ]'
+check "role: none yet, then set, then shown to peers" '[ -z "$(bash "$PS" role)" ] && bash "$PS" role reviewer --session aaaa1111-0000-0000-0000-000000000001 >/dev/null && (cd "$PW" && bash "$PS" brief) | grep >/dev/null "aaaa1111 \[reviewer\] \"Reviewer of the eval\""'
+check "role: one line per session, replaced"  'bash "$PS" role lead --session aaaa1111-0000-0000-0000-000000000001 >/dev/null && [ "$(grep -c ^aaaa1111 "$ROSALBITO_HOME/peers/roles.tsv")" = 1 ] && [ "$(bash "$PS" role --session aaaa1111-0000-0000-0000-000000000001)" = lead ]'
+check "role: refuses more than one word"      '! bash "$PS" role "two words" 2>/dev/null'
+Bf=$(cd "$PW" && bash "$PS" brief)
+check "brief: counts, shared files, active limit" 'echo "$Bf" | head -1 | grep >/dev/null "last 14d: 2, 2 active" && echo "$Bf" | grep >/dev/null "^- notes.md ← " && echo "$Bf" | grep >/dev/null "prefer resuming"'
+check "brief: nothing when there are no peers" '[ -z "$(bash "$PS" brief --root "$TMP/other" --self cccc3333-0000-0000-0000-000000000003)" ]'
+Sh=$(bash "$PS" show aaaa1111 --n 1)
+check "show: resume command and the last exchange only" 'echo "$Sh" | grep -F >/dev/null "resume: cd $PW && claude --resume aaaa1111-0000-0000-0000-000000000001" && echo "$Sh" | grep >/dev/null "^> now the tests" && echo "$Sh" | grep >/dev/null "tests look fine" && ! echo "$Sh" | grep >/dev/null "review the rubric"'
+check "show: refuses a non-id and an unknown id" '! bash "$PS" show ../x 2>/dev/null && ! bash "$PS" show ffff 2>/dev/null'
+check "who: other writers of a file, not self"  '[ "$(bash "$PS" who "$PW/notes.md" | cut -c1-8 | sort | tr "\n" " ")" = "aaaa1111 bbbb2222 " ]'
+check "root: longest configured root, or none" '[ "$(cd "$PW" && bash "$PS" root "$PW/deep/er")" = "$PW" ] && ! (cd "$PW" && bash "$PS" root "$TMP/other")'
+unset CLAUDE_CODE_SESSION_ID
+
 echo "packaging (for details run each script directly)"
 check "plugin hook: guard via hooks/hooks.json"  'bash "$HERE/tests/plugin-hook.sh" >/dev/null 2>&1'
 check "standalone install.sh in a throwaway HOME" 'bash "$HERE/tests/standalone-install.sh" >/dev/null 2>&1'
