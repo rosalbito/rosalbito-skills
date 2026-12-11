@@ -18,6 +18,18 @@ is one line there plus a vault folder.
 | decision gate | `inbox.sh add --kind decide` as well as the blocked report |
 
 Also:
+- **Set the scene first**: every explanation to Pedro (chat, report, inbox item) opens with one
+  real example before any mechanism: who builds what with which tool, who runs the result on
+  which machine or runtime, what they are trying to do, and which tool acts at build time and
+  which at run time. Then explain inside that example. Prefer a real program and command,
+  ideally one we ran. For inbox items this is **The scene** in `references/inbox.md`.
+- **New concepts**: a concept the vault doesn't explain yet is explained in the inbox item
+  (**New concepts** in `references/inbox.md`) and written to its topic note in the same step.
+- **AI footer**: every text we post upstream (PR body, issue, comment, review reply) ends
+  with this line, separated by a blank line, in italics:
+  `*AI-generated with Claude, reviewed by me before posting.*`
+  Put it in the drafted text itself, so the text Pedro approves is the text that goes out.
+  Commit messages don't get it.
 - `identity_ok=0` → `git config user.name/user.email` from `git_identity` (repo-local) before
   the first commit. Never commit OSS work under a work identity.
 - Read before acting: `<vault_dir>/<folder>.md`, the topic notes the task touches, the

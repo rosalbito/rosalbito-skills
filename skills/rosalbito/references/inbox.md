@@ -27,12 +27,15 @@ Four sibling folders of markdown files, one file per item (default under
 ### In plain words (required, first thing in every body)
 
 Pedro reviews many items in one sitting, cold. Each body starts with this section;
-`inbox.sh add` refuses a new item without it. Under ~220 words, jargon explained in
-parentheses the first time, overlaps with other items named.
+`inbox.sh add` refuses a new item without it. Under ~220 words, not counting
+**New concepts**, jargon explained in parentheses the first time, overlaps with other items named.
 
 ```markdown
 ## In plain words
+- **The scene:** one real example, with the actors named: who builds what with which tool, who runs the result on which machine or runtime, and what they are trying to do. Say which tool acts at build time and which at run time. A real program and command beats an abstract description.
+- **New concepts:** every concept in this item that the vault doesn't explain yet, each in one or two everyday sentences: what it is, what it does, and where it sits in the scene. Write `none` if the vault covers them all.
 - **What's going on:** 1–3 sentences a non-specialist follows.
+- **The fix:** what the change actually does, in one or two plain sentences (not just the problem). If there's none, say so: already fixed, someone else's layer, or undecided.
 - **What gets affected:** who or what breaks or benefits, how badly (crash, slow leak, wrong data, cosmetic), at what scale.
 - **Why it happens:** the likely cause in one picture, the change that introduced it (PR, date) and why that change shipped, and the trade-off it made that let this slip through. Say how sure we are (confirmed, source-read, hypothesis). For a bug, also how often it hits (one reporter, every run, needs X).
 - **What you're deciding:** what "ok" triggers concretely (public comment on X, new PR, teardown, nothing public). For `read`: the takeaway.
@@ -41,8 +44,17 @@ parentheses the first time, overlaps with other items named.
 - **Risk:** what could go wrong by doing it.
 ```
 
+**New concepts** is how Pedro meets anything he hasn't seen. Before writing it, search the vault for
+each concept the item depends on: `grep -ril --exclude-dir=oss "<term>" <vault>`. A note that only
+mentions the term, a patrol report that uses it, or an inbox item doesn't count: some note has to say
+what the thing is and what it does. If in doubt, explain it. Whatever gets explained here also goes
+into its topic note in the same step (`references/oss.md`), so the next item can write `none`.
+`inbox.sh add` refuses a new item without this line.
+
 Pedro reads the final text of every upstream post before it goes out. A `review-comment` or
 `ship-pr` item without the exact text is incomplete: write the text, then add the item.
+That text ends with the AI footer (`references/oss.md` §Also); an item without it is
+incomplete too.
 
 ## Priority
 
@@ -94,7 +106,7 @@ Runs in **this** context (Pedro is interacting). Read-only until Pedro approves 
    `gh search issues --commenter @me --state open --updated ">=<7 days ago>"`: comments
    addressed to Pedro that have no inbox item become `review-comment` items (draft the
    reply text first).
-3. **Present.** One line of totals (`3 to ship · 2 comments · 1 decision · 4 reads · 5
+3. **Present.** Fill in any **New concepts** line that says `not checked yet` first. One line of totals (`3 to ship · 2 comments · 1 decision · 4 reads · 5
    in outbox`), what `refresh` archived or raised, then the inbox queue in order. Per item: priority, kind, title, link, its
    **In plain words** section, then the full text to approve for `review-comment`/`ship-pr`.
    Present at most 5 actionable items, then offer more.

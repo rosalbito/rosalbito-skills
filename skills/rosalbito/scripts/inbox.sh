@@ -131,6 +131,8 @@ case "$cmd" in
     # every new item explains itself to a non-expert first (references/inbox.md §In plain words)
     printf '%s\n' "$body" | grep -q '^## In plain words' \
       || die "add: body must start with an '## In plain words' section (see references/inbox.md)"
+    printf '%s\n' "$body" | grep -q '\*\*New concepts:\*\*' \
+      || die "add: '## In plain words' needs a '**New concepts:**' line, 'none' if the vault covers them all (see references/inbox.md)"
 
     slug=$(printf '%s' "$title" | tr '[:upper:]' '[:lower:]' | sed -e 's/[^a-z0-9]\{1,\}/-/g' -e 's/^-//' -e 's/-$//' | cut -c1-50 | sed 's/-$//')
     id="$(date -u +%Y%m%d)-$slug"; n=2
@@ -297,7 +299,7 @@ case "$cmd" in
           others=$((others + other))
           if [ -n "$to_us" ]; then
             say "reply   $or#$n: $(printf '%s\n' "$to_us" | grep -c .) new for us -> inbox"
-            [ $dry -eq 1 ] || printf '## In plain words\n- **What'"'"'s going on:** someone answered on %s#%s, %s "%s".\n- **What you'"'"'re deciding:** whether and how to reply. The coordinator reads the thread and drafts the exact reply first.\n\nNew replies since %s:\n\n%s\n%s' \
+            [ $dry -eq 1 ] || printf '## In plain words\n- **New concepts:** not checked yet, the coordinator does that with the draft.\n- **What'"'"'s going on:** someone answered on %s#%s, %s "%s".\n- **What you'"'"'re deciding:** whether and how to reply. The coordinator reads the thread and drafts the exact reply first.\n\nNew replies since %s:\n\n%s\n%s' \
               "$or" "$n" "$where" "$title" "$since" "$(printf '%s\n' "$to_us" | awk -F'\t' '{print "- " $1 " @" $2 ": " $3}')" "$(session_context "$w")" \
               | bash "$0" add --kind review-comment --priority P1 --repo "$or" --link "$w" --source "$f" \
                   --title "Reply on $or#$n (re: $title)" >/dev/null
@@ -314,7 +316,7 @@ case "$cmd" in
         if [ -n "$plan" ]; then
           w1=$(field "$f" link); t1=$(thread_of "$w1")
           say "plan    $id ($closed_as) -> inbox: $plan"
-          [ $dry -eq 1 ] || printf '## In plain words\n- **What'"'"'s going on:** %s, which we were waiting on ("%s"), was %s.\n- **What you'"'"'re deciding:** whether to go ahead with what we planned for this moment: %s\n%s' \
+          [ $dry -eq 1 ] || printf '## In plain words\n- **New concepts:** not checked yet, the coordinator does that with the draft.\n- **What'"'"'s going on:** %s, which we were waiting on ("%s"), was %s.\n- **What you'"'"'re deciding:** whether to go ahead with what we planned for this moment: %s\n%s' \
             "${t1% *}#${t1#* }" "$title" "$closed_as" "$plan" "$(session_context "$w1")" \
             | bash "$0" add --kind decide --priority P2 --repo "${t1% *}" --link "$w1" --source "$f" \
                 --title "${t1% *}#${t1#* } $closed_as: $plan" >/dev/null
