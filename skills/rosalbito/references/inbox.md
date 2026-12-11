@@ -8,7 +8,7 @@ Four sibling folders of markdown files, one file per item (default under
 
 | folder | means | how an item gets there |
 |---|---|---|
-| `inbox/` | waiting on Pedro: review, approve, decide, read | `inbox.sh add`; `refresh` when someone replies to us |
+| `inbox/` | an action we can take now, once Pedro says so: approve, decide, reply. Never "wait for review" | `inbox.sh add`; `refresh` when someone replies to us |
 | `outbox/` | posted upstream, waiting on them | `inbox.sh posted <id> <urls>` right after posting |
 | `watch/` | someone else's PR/issue we follow instead of competing with it (a gap robobun or a maintainer already has a PR for); we act only if it stalls, closes unmerged, or someone @mentions Pedro. Also threads we plan to contribute to later: `--then "<plan>"` turns its merge/close into a `decide` item for that plan | `inbox.sh watch --title <t> [--then <plan>] <urls>` (new) or `inbox.sh watch <id> <urls>` (move an item) |
 | `archive/` | finished, with `outcome` (merged, closed, answered, dropped, expired, upstream-closed) | `inbox.sh close`, or `refresh` when the watched thread closes |
@@ -22,7 +22,7 @@ Four sibling folders of markdown files, one file per item (default under
 | `review-comment` | read a reviewer's comment and approve our reply | the comment quoted (author, date, link), what it asks, **the exact reply text** we would post, and what code change (if any) goes with it |
 | `ship-pr` | approve opening/undrafting a PR or publishing an upstream post | branch/worktree path, **the exact PR title and body** (or post text), evidence summary (checks run, pass/fail/not-run), risks |
 | `decide` | pick between options | the question, 2–4 options, the recommendation and why |
-| `read` | read a finding or vault update | 3–5 line summary, why it matters for the work, the file to open |
+| `read` | read a finding that changes what we do next (an assumption broken, a plan to redo) — not a report or vault update; those wait on nobody and stay in the vault | 3–5 line summary, why it matters for the work, the file to open |
 
 ### In plain words (required, first thing in every body)
 
@@ -38,7 +38,7 @@ Pedro reviews many items in one sitting, cold. Each body starts with this sectio
 - **The fix:** what the change actually does, in one or two plain sentences (not just the problem). If there's none, say so: already fixed, someone else's layer, or undecided.
 - **What gets affected:** who or what breaks or benefits, how badly (crash, slow leak, wrong data, cosmetic), at what scale.
 - **Why it happens:** the likely cause in one picture, the change that introduced it (PR, date) and why that change shipped, and the trade-off it made that let this slip through. Say how sure we are (confirmed, source-read, hypothesis). For a bug, also how often it hits (one reporter, every run, needs X).
-- **What you're deciding:** what "ok" triggers concretely (public comment on X, new PR, teardown, nothing public). For `read`: the takeaway.
+- **What you're deciding:** what "ok" triggers concretely (public comment on X, new PR, teardown, nothing public). For `read`: what changes in our plan and the step that follows. "Nothing" or "wait" means it isn't an inbox item, and `add` refuses it.
 - **If we do it:** what it means for the project's scope: follow-up work, commitments, maintainer relationship.
 - **If we don't:** what happens; does waiting cost anything.
 - **Risk:** what could go wrong by doing it.
@@ -66,8 +66,12 @@ incomplete too.
 | P3 | default for `read`: ecosystem notes, findings, vault updates |
 
 Inside a priority: `review-comment` → `ship-pr` → `decide` → `read`, oldest first (a human
-waiting on us beats our own shipping). Something where the ball is in the maintainers' court
-belongs in `outbox/`, not in the inbox. A gap someone else already has an open PR for goes to
+waiting on us beats our own shipping).
+
+**Every inbox item is an action.** Pedro's "ok" must set off something we do: a post, a push, a
+choice, local work. Waiting for a review is passive, so it lives in `outbox/`. Something where the
+ball is in the maintainers' court belongs in `outbox/`, not in the inbox. A finding with no next
+step goes to the vault. A passive item hiding a real step gets rewritten around that step. A gap someone else already has an open PR for goes to
 `watch/`: don't open a competing PR; add evidence to theirs only if it helps.
 
 **Not inbox items: machine and housekeeping limits.** Low disk, a missing toolchain, a slow build, a

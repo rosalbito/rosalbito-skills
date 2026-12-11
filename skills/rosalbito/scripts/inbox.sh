@@ -133,6 +133,9 @@ case "$cmd" in
       || die "add: body must start with an '## In plain words' section (see references/inbox.md)"
     printf '%s\n' "$body" | grep -q '\*\*New concepts:\*\*' \
       || die "add: '## In plain words' needs a '**New concepts:**' line, 'none' if the vault covers them all (see references/inbox.md)"
+    # an item names something we can do now; waiting on someone belongs in outbox/ or watch/
+    printf '%s\n' "$body" | grep -iqE "\*\*What you.re deciding:\*\* *(nothing|none|no decision|no action|wait)" \
+      && die "add: an inbox item needs an action, not 'nothing' or 'wait'. Passive items go in outbox/, watch/ or the vault (see references/inbox.md)"
 
     slug=$(printf '%s' "$title" | tr '[:upper:]' '[:lower:]' | sed -e 's/[^a-z0-9]\{1,\}/-/g' -e 's/^-//' -e 's/-$//' | cut -c1-50 | sed 's/-$//')
     id="$(date -u +%Y%m%d)-$slug"; n=2

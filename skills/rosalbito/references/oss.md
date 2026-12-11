@@ -67,9 +67,10 @@ have PRs, issues or comments in). `since`: default = date of the last patrol rep
    moving in the ecosystem and why it matters to us), then a table (item · what · owner · impact
    on us · action), then **Open questions**. Link it from the root note under Patrol.
 5. **Update knowledge**: durable facts into the topic notes (with the PR link and date).
-6. **Fill the inbox**: one `read` item for the report (P2 if anything in it touches our work,
-   else P3), plus a `review-comment` / `ship-pr` / `decide` item for every action, each with
-   its drafted text. Post nothing.
+6. **Fill the inbox** only with what waits on us: a `review-comment` / `ship-pr` / `decide`
+   item for every action, each with its drafted text. No `read` item for the report itself:
+   a finished report waits on nobody; it lives in the vault and is named in the chat report.
+   Post nothing.
 7. **Report** in chat: the picture, the counts, `/rosalbito inbox` as the next step.
 
 ## `/rosalbito <task>` in an OSS repo

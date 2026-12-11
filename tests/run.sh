@@ -361,6 +361,8 @@ I="$S/inbox.sh"
 prio() { sed -n "s/^priority: //p" "$ROSALBITO_INBOX/$1.md"; }
 pw() { printf "## In plain words\n- **New concepts:** none\n- %s\n" "$1"; }   # every new item needs this section
 check "add refuses plain words without new concepts" '! printf "## In plain words\n- x\n" | bash "$I" add --kind read --title x >/dev/null 2>&1'
+check "add refuses an item with nothing to do" '! printf "## In plain words\n- **New concepts:** none\n- **What you'"'"'re deciding:** Nothing. Takeaway: x\n" | bash "$I" add --kind read --title passive1 >/dev/null 2>&1'
+check "add refuses an item that only waits" '! printf "## In plain words\n- **New concepts:** none\n- **What you'"'"'re deciding:** Wait for review.\n" | bash "$I" add --kind decide --title passive2 >/dev/null 2>&1'
 check "empty inbox lists cleanly"               'bash "$I" list | grep >/dev/null "inbox empty"'
 check "add rejects unknown kind"                '! bash "$I" add --kind nope --title x >/dev/null 2>&1'
 check "add refuses a body without plain words" '! echo "jargon only" | bash "$I" add --kind read --title x >/dev/null 2>&1 && ! bash "$I" add --kind read --title x </dev/null >/dev/null 2>&1'
