@@ -11,7 +11,7 @@ Four sibling folders of markdown files, one file per item (default under
 | `inbox/` | an action we can take now, once Pedro says so: approve, decide, reply. Never "wait for review" | `inbox.sh add`; `refresh` when someone replies to us |
 | `outbox/` | posted upstream, waiting on them | `inbox.sh posted <id> <urls>` right after posting |
 | `watch/` | someone else's PR/issue we follow instead of competing with it (a gap robobun or a maintainer already has a PR for); we act only if it stalls, closes unmerged, or someone @mentions Pedro. Also threads we plan to contribute to later: `--then "<plan>"` turns its merge/close into a `decide` item for that plan | `inbox.sh watch --title <t> [--then <plan>] <urls>` (new) or `inbox.sh watch <id> <urls>` (move an item) |
-| `archive/` | finished, with `outcome` (merged, closed, answered, dropped, expired, upstream-closed) | `inbox.sh close`, or `refresh` when the watched thread closes |
+| `archive/` | finished, with `outcome` (merged, closed, answered, dropped, expired, upstream-closed, superseded, quiet) | `inbox.sh close`, or `refresh` when the watched thread closes |
 
 `inbox.sh` is the only writer; never hand-edit frontmatter from a session.
 
@@ -131,6 +131,26 @@ Runs in **this** context (Pedro is interacting). Read-only until Pedro approves 
 
 Outside a session, `refresh` can run on a timer so the Obsidian views stay current; nothing
 in it posts anything.
+
+## `/rosalbito inbox clean`: keep the outbox honest
+
+The outbox should hold only what can still answer us. `inbox.sh clean` (`--dry-run` shows the
+plan) tidies `outbox/` and touches nothing else: no inbox items, no `last_seen`, nothing posted.
+Archived files keep their text, and `outcome` says why, so moving one back undoes it.
+
+| item | result |
+|---|---|
+| same threads as a newer item | archived `superseded` |
+| every watched thread closed | archived `merged` or `closed` |
+| comment on someone else's open thread, posted `OUTBOX_STALE_DAYS` (7) or more days ago, nothing addressed to us since | archived `quiet` |
+| our own open PR or issue | kept, however quiet |
+| unread reply to us, or a thread GitHub would not show | kept, whatever else is true |
+
+The unread-reply rule is why this is not `refresh`: `refresh` turns every reply into an inbox
+item, drive-by commenters included, so it runs with Pedro present. `clean` is safe unattended.
+A late answer on an archived comment still surfaces through step 2 of the coordinator.
+`inbox.sh clean --install-timer` runs it Mondays at 09:00 from a copy in `$ROSALBITO_HOME/outbox-clean`
+(re-run after changing it); the log is `$ROSALBITO_HOME/outbox-clean.log`.
 
 ## `/rosalbito inbox sweep`: drain old sessions
 

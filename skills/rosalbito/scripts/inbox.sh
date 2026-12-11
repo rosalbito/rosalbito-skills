@@ -16,6 +16,11 @@
 #                                          closed, answered, dropped, expired)
 #   inbox.sh refresh [--dry-run]           check GitHub: archive what was merged/closed, turn
 #                                          replies on our posts into inbox items, expire reads
+#   inbox.sh clean [--dry-run]             tidy outbox/ only: archive duplicates, closed threads and
+#                                          comments nobody answered in OUTBOX_STALE_DAYS (default 7);
+#                                          keeps our open PRs and anything with an unread reply
+#   inbox.sh clean --install-timer | --remove-timer
+#                                          run clean weekly (macOS launchd), log in $ROSALBITO_HOME
 #   inbox.sh areas                         fill in the project group (config/oss.yaml areas:) on
 #                                          items without one, file inbox items in inbox/<area>/
 #   inbox.sh set <id> <key> <value> | show <id> | path
@@ -32,9 +37,10 @@ WATCH_DIR="$(dirname "$INBOX_DIR")/watch"
 ARCHIVE_DIR="$(dirname "$INBOX_DIR")/archive"
 KINDS="review-comment ship-pr decide read"
 READ_TTL_DAYS="${ROSALBITO_READ_TTL_DAYS:-14}"
+OUTBOX_STALE_DAYS="${ROSALBITO_OUTBOX_STALE_DAYS:-7}"
 
 cmd="${1:-list}"; shift || true
-[ "$cmd" = "--help" ] && { sed -n '2,25p' "$0"; exit 0; }
+[ "$cmd" = "--help" ] && { sed -n '2,30p' "$0"; exit 0; }
 [ "$cmd" = "path" ] && { echo "$INBOX_DIR"; exit 0; }
 
 # frontmatter value verbatim: unlike yaml_scalar, keeps '#' (titles say "#8484") and unescapes \"
@@ -123,6 +129,20 @@ watch_urls() {
 session_context() {
   local s; s=$(bash "$(dirname "$0")/session.sh" find --brief "$1" 2>/dev/null | head -3) || true
   [ -z "$s" ] || printf '\n**Earlier sessions on this thread** (read the record before drafting; resume it for the full context):\n%s\n' "$s"
+}
+
+# replies on a thread since <since>, not by us, not by bots: time, login, url, mentions-us (tsv)
+thread_replies() {  # thread_replies <owner/repo> <n> <pr|issue> <since>; needs $me
+  local q='.[] | select(((.created_at // .submitted_at) // "") > "'"$4"'") | select(.user.login != "'"$me"'") | select(.user.login | endswith("[bot]") | not)
+     | [(.created_at // .submitted_at), .user.login, .html_url, ((.body // "") | test("@'"$me"'\\b"; "i") | tostring)] | @tsv'
+  { gh api --paginate "repos/$1/issues/$2/comments" --jq "$q" 2>/dev/null
+    if [ "$3" = pr ]; then gh api --paginate "repos/$1/pulls/$2/reviews" --jq "$q" 2>/dev/null
+                           gh api --paginate "repos/$1/pulls/$2/comments" --jq "$q" 2>/dev/null; fi; } | sort
+}
+
+# which of those replies are for us: all of them on our own thread, only mentions elsewhere
+for_us() {  # for_us <thread author> <replies>; needs $me
+  if [ "$1" = "$me" ]; then printf '%s\n' "$2"; else printf '%s\n' "$2" | awk -F'\t' '$4=="true"'; fi
 }
 
 case "$cmd" in
@@ -238,7 +258,7 @@ case "$cmd" in
   posted)
     [ $# -ge 2 ] || die "usage: inbox.sh posted <id> <url>..."
     f=$(item_file "$1"); shift
-    set_key "$f" status posted; set_key "$f" posted "$*"; set_key "$f" watch "$(watch_urls "$@")"
+    set_key "$f" status posted; set_key "$f" posted "$*"; set_key "$f" posted_at "$(now_iso)"; set_key "$f" watch "$(watch_urls "$@")"
     set_key "$f" last_seen "$(now_iso)"; set_key "$f" updated "$(now_iso)"
     move_to "$f" "$OUTBOX_DIR"
     ;;
@@ -337,14 +357,9 @@ case "$cmd" in
         info=$(gh api "repos/$or/issues/$n" --jq '[.state, (.pull_request.merged_at // "-"), .user.login, (if .pull_request then "pr" else "issue" end)] | @tsv' 2>/dev/null) || { primary=0; continue; }
         IFS=$'\t' read -r state merged author typ <<<"$info"
         if [ $primary -eq 1 ] && [ "$state" = closed ]; then closed_as=$([ "$merged" != "-" ] && echo merged || echo closed); fi
-        # replies since we last looked, not by us, not by bots
-        q='.[] | select(((.created_at // .submitted_at) // "") > "'"$since"'") | select(.user.login != "'"$me"'") | select(.user.login | endswith("[bot]") | not)
-           | [(.created_at // .submitted_at), .user.login, .html_url, ((.body // "") | test("@'"$me"'\\b"; "i") | tostring)] | @tsv'
-        new=$( { gh api --paginate "repos/$or/issues/$n/comments" --jq "$q" 2>/dev/null
-                 if [ "$typ" = pr ]; then gh api --paginate "repos/$or/pulls/$n/reviews" --jq "$q" 2>/dev/null
-                                         gh api --paginate "repos/$or/pulls/$n/comments" --jq "$q" 2>/dev/null; fi; } | sort)
+        new=$(thread_replies "$or" "$n" "$typ" "$since")
         if [ -n "$new" ]; then
-          if [ "$author" = "$me" ]; then to_us="$new"; else to_us=$(printf '%s\n' "$new" | awk -F'\t' '$4=="true"'); fi
+          to_us=$(for_us "$author" "$new")
           other=$(( $(printf '%s\n' "$new" | grep -c .) - $(printf '%s' "$to_us" | grep -c . || true) ))
           others=$((others + other))
           if [ -n "$to_us" ]; then
@@ -374,6 +389,82 @@ case "$cmd" in
         say "archive $id ($closed_as)"; [ $dry -eq 1 ] || close_item "$f" "$closed_as"
       fi
     done
+    ;;
+
+  clean)
+    label="com.rosalbito.outbox-clean"; plist="$HOME/Library/LaunchAgents/$label.plist"
+    svc="${ROSALBITO_HOME:?}/outbox-clean"; mark=".rosalbito-outbox-clean"; log="$ROSALBITO_HOME/outbox-clean.log"
+    case "${1:-}" in
+      --install-timer)
+        command -v launchctl >/dev/null || die "launchd not available (macOS only)"
+        [ ! -e "$svc" ] || [ -f "$svc/$mark" ] || die "$svc exists and was not created by rosalbito; leaving it alone"
+        mkdir -p "$(dirname "$plist")" "$ROSALBITO_HOME"
+        rm -rf "$svc" && mkdir -p "$svc" && touch "$svc/$mark"   # a copy: a branch switch in the skill repo must not break the job
+        cp -R "$SKILL_DIR/scripts" "$SKILL_DIR/config" "$svc/"
+        cat > "$plist" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>Label</key><string>$label</string>
+  <key>ProgramArguments</key><array><string>/bin/bash</string><string>$svc/scripts/inbox.sh</string><string>clean</string></array>
+  <key>EnvironmentVariables</key><dict>
+    <key>PATH</key><string>$PATH</string>
+    <key>ROSALBITO_INBOX</key><string>$INBOX_DIR</string>
+    <key>ROSALBITO_HOME</key><string>$ROSALBITO_HOME</string>
+  </dict>
+  <key>StartCalendarInterval</key><dict><key>Weekday</key><integer>1</integer><key>Hour</key><integer>9</integer><key>Minute</key><integer>0</integer></dict>
+  <key>StandardOutPath</key><string>$log</string>
+  <key>StandardErrorPath</key><string>$log</string>
+</dict></plist>
+EOF
+        launchctl bootout "gui/$(id -u)/$label" 2>/dev/null || true
+        launchctl bootstrap "gui/$(id -u)" "$plist" || die "launchctl bootstrap failed"
+        echo "timer $label installed: Mondays 09:00 (log $log)"; exit 0 ;;
+      --remove-timer)
+        launchctl bootout "gui/$(id -u)/$label" 2>/dev/null || true
+        rm -f "$plist"
+        if [ -f "$svc/$mark" ]; then rm -rf "$svc"; elif [ -e "$svc" ]; then echo "note: $svc was not created by rosalbito; left in place" >&2; fi
+        echo "timer $label removed"; exit 0 ;;
+    esac
+    dry=0; [ "${1:-}" = "--dry-run" ] && dry=1
+    me="${ROSALBITO_GH_LOGIN:-$(gh api user --jq .login)}"
+    now="$(now_iso)"; now_s=$(iso_to_epoch "$now"); seen="" moved=0 kept=0
+    keep() { echo "keep    $1 ($2)"; kept=$((kept+1)); }
+    drop() { echo "archive $(basename "$1" .md) ($2)"; moved=$((moved+1)); [ $dry -eq 1 ] || close_item "$1" "$2"; }
+    # newest first, so of two items on one thread the latest post is the one that stays
+    while IFS=$'\t' read -r _ f; do
+      id=$(basename "$f" .md); watch=$(field "$f" watch); since=$(yaml_scalar "$f" last_seen || true)
+      [ -n "$watch" ] || { keep "$id" "no thread to check"; continue; }
+      case "$seen" in *"|$watch|"*) drop "$f" superseded; continue ;; esac
+      seen="$seen|$watch|"
+      closed_as="" open=0 own=0 unknown=0 unread="" primary=1
+      for w in $watch; do
+        t=$(thread_of "$w"); or="${t% *}"; n="${t#* }"
+        if ! info=$(gh api "repos/$or/issues/$n" --jq '[.state, (.pull_request.merged_at // "-"), .user.login, (if .pull_request then "pr" else "issue" end)] | @tsv' 2>/dev/null); then
+          unknown=1 primary=0; continue
+        fi
+        IFS=$'\t' read -r state merged author typ <<<"$info"
+        if [ "$state" = closed ]; then
+          [ $primary -eq 0 ] || closed_as=$([ "$merged" != "-" ] && echo merged || echo closed)
+        else
+          open=1; [ "$author" != "$me" ] || own=1
+        fi
+        new=$(thread_replies "$or" "$n" "$typ" "$since") || unknown=1
+        [ -z "$new" ] || unread="$unread$(for_us "$author" "$new")"
+        primary=0
+      done
+      if [ $unknown -eq 1 ]; then keep "$id" "could not read a thread"
+      elif [ -n "$unread" ]; then keep "$id" "unread reply, /rosalbito inbox picks it up"
+      elif [ $open -eq 0 ]; then drop "$f" "$closed_as"
+      elif [ $own -eq 1 ]; then keep "$id" "our open PR or issue"
+      else
+        t0=$(yaml_scalar "$f" posted_at || true); t0="${t0:-$(yaml_scalar "$f" created || true)}"
+        age=$(( (now_s - $(iso_to_epoch "$t0" || echo "$now_s")) / 86400 ))
+        if [ "$age" -ge "$OUTBOX_STALE_DAYS" ]; then drop "$f" quiet
+        else keep "$id" "${age}d of ${OUTBOX_STALE_DAYS}d, may still get a reply"; fi
+      fi
+    done < <(for f in "$OUTBOX_DIR"/*.md; do [ -f "$f" ] || continue; printf '%s\t%s\n' "$(yaml_scalar "$f" created || true)" "$f"; done | sort -r)
+    echo "$now outbox: $moved archived, $kept kept$([ $dry -eq 0 ] || echo ' (dry run, nothing moved)')"
     ;;
 
   areas)

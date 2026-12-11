@@ -456,6 +456,56 @@ G refresh >/dev/null
 check "merged watched PR archives the item"     '[ -f "$TMP/archive/$w1.md" ] && grep >/dev/null "^outcome: merged$" "$TMP/archive/$w1.md"'
 check "no plan -> no inbox item on close"       '! grep -l "^link: https://github.com/up/w/pull/5$" "$ROSALBITO_INBOX"/*/*.md | xargs grep >/dev/null "^kind: decide$"'
 check "plan fires a decide item when it lands"  'f=$(grep -l "^link: https://github.com/up/v/pull/8$" "$ROSALBITO_INBOX"/*/*.md) && grep >/dev/null "^kind: decide$" "$f" && grep >/dev/null "send our waker fix PR" "$f" && [ -f "$TMP/archive/$w2.md" ]'
+echo "inbox: clean the outbox (fake gh)"
+export ROSALBITO_INBOX="$TMP/cl/inbox"; C="$TMP/cl"; mkdir -p "$C/inbox"
+fx repos/me/x/issues/1 '{"state":"open","user":{"login":"pedro"},"pull_request":{"merged_at":null}}'
+fx repos/up/c/issues/2 '{"state":"open","user":{"login":"guy"},"pull_request":{"merged_at":null}}'
+fx repos/up/c/issues/3 '{"state":"closed","user":{"login":"guy"},"pull_request":{"merged_at":"2026-01-01T00:00:00Z"}}'
+fx repos/up/c/issues/4 '{"state":"closed","user":{"login":"guy"}}'
+fx repos/me/x/issues/5 '{"state":"closed","user":{"login":"pedro"}}'
+fx repos/me/x/issues/5/comments '[{"created_at":"2999-01-01T00:00:00Z","user":{"login":"sbc"},"html_url":"c5","body":"thanks"}]'
+item() { local i; i=$(pw x | G add --kind ship-pr --title "$1"); shift; G posted "$i" "$@"; echo "$i"; }
+old() { G set "$1" posted_at 2000-01-01T00:00:00Z; }
+outc() { sed -n "s/^outcome: //p" "$C/archive/$1.md" 2>/dev/null; }
+c_old=$(item "dup older" https://github.com/up/c/pull/2); c_new=$(item "dup newer" https://github.com/up/c/pull/2)
+sed -i.bak "s/^created: .*/created: 2000-01-01T00:00:00Z/" "$C/outbox/$c_old.md"; rm -f "$C/outbox/$c_old.md.bak"
+c_merged=$(item "merged" https://github.com/up/c/pull/3)
+c_half=$(item "one thread open" https://github.com/up/c/pull/3 https://github.com/up/c/pull/2 https://github.com/me/x/pull/1); old "$c_half"
+c_issue=$(item "closed issue" https://github.com/up/c/issues/4)
+c_reply=$(item "unread reply" https://github.com/me/x/pull/5)
+c_own=$(item "our open pr" https://github.com/me/x/pull/1); old "$c_own"
+c_stale=$(item "nobody answered" "https://github.com/up/c/issues/4#issuecomment-1" https://github.com/up/c/pull/2); old "$c_stale"
+c_fresh=$(item "fresh comment" "https://github.com/up/c/pull/2#issuecomment-2" https://github.com/up/c/issues/4)
+c_gone=$(item "thread unreadable" https://github.com/up/nope/pull/9); old "$c_gone"
+c_nothread=$(pw x | G add --kind read --title "no thread"); G posted "$c_nothread" https://example.com/post
+check "posted records when"                     'grep >/dev/null "^posted_at: 20" "$C/outbox/$c_fresh.md"'
+seen_before=$(sed -n "s/^last_seen: //p" "$C/outbox/$c_reply.md")
+G clean --dry-run > "$C/dry.txt"
+check "dry run moves nothing"                   '[ ! -e "$C/archive" ] && grep >/dev/null "^archive $c_merged (merged)$" "$C/dry.txt" && grep >/dev/null "dry run" "$C/dry.txt"'
+G clean > "$C/run.txt"
+check "duplicate keeps the newest post"         '[ "$(outc "$c_old")" = superseded ] && [ -f "$C/outbox/$c_new.md" ]'
+check "merged and closed threads are archived"  '[ "$(outc "$c_merged")" = merged ] && [ "$(outc "$c_issue")" = closed ]'
+check "an open thread of ours keeps the item"   '[ -f "$C/outbox/$c_half.md" ] && [ -f "$C/outbox/$c_own.md" ]'
+check "unread reply holds a closed thread"      '[ -f "$C/outbox/$c_reply.md" ] && grep >/dev/null "keep    $c_reply (unread reply" "$C/run.txt"'
+check "clean leaves last_seen for refresh"      '[ "$(sed -n "s/^last_seen: //p" "$C/outbox/$c_reply.md")" = "$seen_before" ]'
+check "unanswered old comment is archived"      '[ "$(outc "$c_stale")" = quiet ]'
+check "a recent comment waits"                  '[ -f "$C/outbox/$c_fresh.md" ]'
+check "unreadable thread is kept"               '[ -f "$C/outbox/$c_gone.md" ] && grep >/dev/null "keep    $c_gone (could not read" "$C/run.txt"'
+check "item with no thread is kept"             '[ -f "$C/outbox/$c_nothread.md" ]'
+check "clean raises no inbox items"             '[ -z "$(find "$C/inbox" -name "*.md")" ]'
+check "archived items keep their body"          'grep >/dev/null "^## In plain words" "$C/archive/$c_stale.md"'
+check "a second clean changes nothing"          '[ "$(G clean | grep -c "^archive ")" = 0 ]'
+check "stale days can be set"                   'ROSALBITO_OUTBOX_STALE_DAYS=0 G clean --dry-run | grep >/dev/null "^archive $c_fresh (quiet)$"'
+[ -d "$TMP/bin" ] || { mkdir -p "$TMP/bin"; printf '#!/bin/sh\nexit 0\n' > "$TMP/bin/launchctl"; chmod +x "$TMP/bin/launchctl"; }
+mkdir -p "$TMP/clhome"; CP="$TMP/clhome/Library/LaunchAgents/com.rosalbito.outbox-clean.plist"; CS="$TMP/clhome/rh/outbox-clean"
+T() { HOME="$TMP/clhome" ROSALBITO_HOME="$TMP/clhome/rh" PATH="$TMP/bin:$PATH" bash "$I" clean "$@" >/dev/null 2>&1; }
+T --install-timer
+check "timer is weekly and runs a copy"         'grep >/dev/null "<key>Weekday</key>" "$CP" && grep -F >/dev/null "<string>$CS/scripts/inbox.sh</string>" "$CP" && grep -F >/dev/null "<string>$ROSALBITO_INBOX</string>" "$CP" && [ -f "$CS/config/oss.yaml" ]'
+T --remove-timer
+check "remove-timer removes plist and copy"     '[ ! -e "$CP" ] && [ ! -e "$CS" ]'
+mkdir -p "$CS" && echo keep > "$CS/user-file"
+check "timer refuses a dir it did not create"   '! T --install-timer && [ -f "$CS/user-file" ]'
+
 echo "inbox project groups"
 export ROSALBITO_INBOX="$TMP/areas/inbox"
 AF="$TMP/areas"
