@@ -1,6 +1,6 @@
 ---
 name: rosalbito
-description: Universal engineering entrypoint. Use for ANY engineering task Pedro hands over — "fix this typo", "add a test", "migrate the payment schema", "refactor X", "implement issue #N", "understand this repo", "grill me about this design", "add telemetry", "open the inbox / what's waiting on me", "patrol <upstream repo / PRs / author>", "I'm closing the session / wrap up / save this session", "where were we on X" — whenever the user types /rosalbito or asks for a change that should end up as a verified pull request. Classifies the task by engineering risk and by human-decision dependency, routes it through understand → acceptance → plan → implement → verify → review → PR with deterministic evidence, persistent resumable state in .agent/, hard caps, and a loop driver that keeps working after the session ends. Overhead scales with the task: trivial tasks get near-zero ceremony.
+description: Universal engineering entrypoint. Use for ANY engineering task Pedro hands over — "fix this typo", "add a test", "migrate the payment schema", "refactor X", "implement issue #N", "understand this repo", "grill me about this design", "add telemetry", "open the inbox / what's waiting on me", "patrol <upstream repo / PRs / author>", "I'm closing the session / wrap up / save this session", "where were we on X", "who else is working on this / is another session on X", "/rosalbito peers" — whenever the user types /rosalbito or asks for a change that should end up as a verified pull request. Classifies the task by engineering risk and by human-decision dependency, routes it through understand → acceptance → plan → implement → verify → review → PR with deterministic evidence, persistent resumable state in .agent/, hard caps, and a loop driver that keeps working after the session ends. Overhead scales with the task: trivial tasks get near-zero ceremony.
 ---
 
 # /rosalbito — thin orchestrator
@@ -21,7 +21,8 @@ Run them with bash from the target repo root. Every script prints `--help`.
                   glossary/CONTEXT.md, adr/, telemetry/, invariants.md, config overrides
 .agent/runs/      ephemeral: what happened — runs/<run_id>/{state.md,acceptance.yaml,
                   evidence.jsonl,reports/}, runs/current -> active run, runs/metrics.jsonl
-~/.rosalbito/     cross-repo index (collect.sh) and dashboard.html — local, never pushed
+~/.rosalbito/     cross-repo index (collect.sh), dashboard.html, peers/ (roles, transcript
+                  summaries) — local, never pushed
 ```
 
 Runs **read** `context/` and **write** `runs/`; durable learnings (decisions, glossary
@@ -46,6 +47,7 @@ bash SKILL_DIR/scripts/state.sh show        # exits 1 if no run exists
 | `/rosalbito grill [topic]` | §Grill mode. |
 | `/rosalbito inbox [sweep\|clean]` | read `references/inbox.md`; run its coordinator (or sweep, or clean) protocol in this context. An item with `context:` or "Earlier sessions on this thread": read that record first (`references/sessions.md` §Recall). |
 | `/rosalbito patrol [target] [since]` | `oss-detect.sh` (not OSS → say so, stop); read `references/oss.md`; run §patrol. |
+| `/rosalbito peers [list\|show <id>\|role <name>\|install]`, "who else is on this", or a peer brief at session start | read `references/peers.md`; run its protocol. With a brief in context, check the first message against it before acting. |
 | `/rosalbito save [title]`, or Pedro says he's closing the session ("imma close this", "wrap up", "that's it for today") | read `references/sessions.md`; run §Save before replying. |
 | `/rosalbito <task>` | §1 Classify. |
 | no args, no run | ask for the task in one line; stop. |

@@ -133,17 +133,20 @@ default even for CRITICAL work. `decision` fires only for the triggers in
 
 ```
 .claude-plugin/             plugin.json + marketplace.json (the repo is its own marketplace)
-hooks/hooks.json            plugin hook registration: the guard on every Bash call
+hooks/hooks.json            plugin hook registration: the guard on every Bash call, the peers hook
+                            at session start and after Write/Edit
 skills/rosalbito/           the Claude Code skill (standalone: symlinked to ~/.claude/skills/rosalbito)
   SKILL.md                  thin orchestrator (~200 lines): dispatch, classify, loop, understand and grill modes
   config/                   risk-overrides.yaml, caps.yaml (per-repo overridable via .agent/), pricing.json,
-                            prune.yaml (machine-wide, overridable in ~/.rosalbito/prune.yaml)
+                            prune.yaml (machine-wide, overridable in ~/.rosalbito/prune.yaml),
+                            peers.yaml (workstream roots for peer sessions)
   scripts/                  init-context, init-run, state, verify, detect-checks, classify-paths,
                             caps-check, start-loop, finish-run, metrics, evidence-summary,
-                            usage, collect, dashboard (+ dashboard-server.mjs), prune
+                            usage, collect, dashboard (+ dashboard-server.mjs), prune, peers
   hooks/rosalbito-guard.sh  PreToolUse hard gate
+  hooks/peers-hook.sh       SessionStart peer brief, PostToolUse shared-file notice (never blocks)
   templates/                current.md, acceptance.yaml, decision.md, blocked.md, report.md, pr-body.md, dashboard.html
-  references/               routing, driver, reviews, understanding, reports, state-schema
+  references/               routing, driver, reviews, understanding, reports, state-schema, peers
 skill -> skills/rosalbito   compatibility link: keeps hook paths from older standalone installs working
 skills/telemetry/           generic telemetry-engineering skill (model-invoked; standalone: symlinked to ~/.claude/skills/telemetry)
 install.sh                  standalone install: symlinks + hook registration, --uninstall (idempotent, backs up settings.json)
@@ -256,6 +259,27 @@ prunes at most every `interval_days` (7), or every 6 h while free disk is under 
 are skipped while a package manager or build is running. Projects are scanned under `roots`, by default the
 parent dirs of every repo Rosalbito has worked in. Tune any key in `~/.rosalbito/prune.yaml`;
 `ROSALBITO_PRUNE=0` turns the automatic run off. Each run appends a line to `~/.rosalbito/prune.jsonl`.
+
+## Peer sessions
+
+Long work runs in several sessions at once (one brainstorms, one reviews, one iterates, one takes
+notes). Each new session under a folder listed in `config/peers.yaml` starts with a short brief
+of the others, read from Claude Code's own transcripts: id, role, title, last activity, last
+prompt, the files each writes, and the files more than one writes. The session checks Pedro's
+first message against it and offers to continue in the session already on that topic instead of
+opening a parallel discussion. After an edit to a file another session also writes, it is told
+who, once.
+
+```bash
+peers.sh list                 # every session under this root in the last 14 days
+peers.sh show 44fb8bef        # what that session is doing, and the resume command
+peers.sh role reviewer        # name this session's role; others see it in their brief
+peers.sh who notes.md         # who else wrote this file
+peers.sh install-hooks        # standalone install only; the plugin registers the hooks itself
+```
+
+Transcripts are only read, roles live in `~/.rosalbito/peers/roles.tsv`, nothing leaves the
+machine. See `skills/rosalbito/references/peers.md`.
 
 ## Hard caps
 
